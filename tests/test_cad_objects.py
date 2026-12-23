@@ -792,6 +792,26 @@ class TestCadObjects(BaseTest):
         assert len(wfillet.Edges()) == len(points) + 1
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_wire_fillet_line_and_arc(reverse):
+    wire = (
+        Workplane("XY")
+        .lineTo(1, 0)
+        .threePointArc((2, 0.75), (3, 0))
+        .lineTo(4, 0)
+        .lineTo(4, 2)
+        .threePointArc((2, 3), (0, 2))
+        .close()
+        .val()
+    )
+    if reverse:
+        wire = Wire(wire.wrapped.Reversed())
+
+    # A face fillet on this outline trims both ends of the circular arc.
+    expected = wire.fillet2D(0.25, wire.Vertices())
+    assert wire.fillet(0.25).Length() == pytest.approx(expected.Length())
+
+
 @pytest.mark.parametrize(
     "points, close, expected_edges",
     [
