@@ -3269,8 +3269,10 @@ class Wire(Shape, Mixin1D):
             nextEdge = edges[(i + 1) % n_edges]
 
             # Create a plane that is spanned by currentEdge and nextEdge
-            currentDir = currentEdge.tangentAt(1)
-            nextDir = nextEdge.tangentAt(0)
+            firstCurve = currentEdge._geomAdaptor()
+            nextCurve = nextEdge._geomAdaptor()
+            currentDir = Vector(gp_Dir(firstCurve.DN(firstCurve.LastParameter(), 1)))
+            nextDir = Vector(gp_Dir(nextCurve.DN(nextCurve.FirstParameter(), 1)))
             normalDir = currentDir.cross(nextDir)
 
             # Check conditions for skipping fillet:
@@ -3286,7 +3288,24 @@ class Wire(Shape, Mixin1D):
 
             # Prepare for using ChFi2d_FilletAPI
             pointInPlane = currentEdge.Center().toPnt()
-            cornerPlane = gp_Pln(pointInPlane, normalDir.toDir())
+            cornerNormal = normalDir.toDir()
+            edgeTypes = (
+                geom_LUT_EDGE[firstCurve.GetType()],
+                geom_LUT_EDGE[nextCurve.GetType()],
+            )
+            if set(edgeTypes) == {"LINE", "CIRCLE"}:
+                # The analytic fillet solver measures the arc in the plane's
+                # direction. Use the direction in which the wire visits the arc.
+                incoming = edgeTypes[0] == "CIRCLE"
+                curve = firstCurve if incoming else nextCurve
+                axis = curve.Circle().Axis().Direction()
+                if cornerNormal.IsParallel(axis, Precision.Angular_s()):
+                    joint = all_vertices[(i + 1) % n_vertices].Center().toPnt()
+                    start = curve.Value(curve.FirstParameter())
+                    end = curve.Value(curve.LastParameter())
+                    atStart = start.SquareDistance(joint) < end.SquareDistance(joint)
+                    cornerNormal = axis.Reversed() if incoming == atStart else axis
+            cornerPlane = gp_Pln(pointInPlane, cornerNormal)
 
             filletMaker = ChFi2d_FilletAPI(
                 currentEdge.wrapped, nextEdge.wrapped, cornerPlane
